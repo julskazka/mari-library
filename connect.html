@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Между страницами — подключение базы</title>
+<style>
+:root{color-scheme:dark;--bg:#181622;--paper:#252332;--ink:#f4e5cf;--gold:#dcc19a;--muted:#c9b9ba;--line:#77634e}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top,#352738,var(--bg) 65%);font:16px/1.6 system-ui,sans-serif;color:var(--ink);min-height:100vh}main{max-width:680px;margin:auto;padding:36px 18px 56px}h1{font:normal clamp(30px,6vw,46px)/1.15 Georgia,serif;color:var(--gold);margin:14px 0}h2{font-size:19px}p{margin:10px 0 20px}a{color:var(--gold)}section{background:var(--paper);border:1px solid var(--line);border-radius:20px;padding:22px;margin-top:20px}label{display:block;margin:14px 0 5px}input{width:100%;padding:12px;border:1px solid var(--line);border-radius:9px;color:var(--ink);background:#191722;font:inherit;min-width:0}button{font:600 16px/1.3 system-ui,sans-serif;color:#251b20;background:var(--gold);border:0;border-radius:10px;padding:13px 18px;cursor:pointer;margin:8px 0;min-height:46px}button:disabled{opacity:.5;cursor:default}#status{overflow-wrap:anywhere;white-space:pre-wrap;color:var(--ink);border-left:2px solid var(--gold);padding-left:12px}small{display:block;color:var(--muted);font-size:14px}button.secondary{color:var(--ink);background:transparent;border:1px solid var(--line)}[hidden]{display:none!important}
+</style>
+</head>
+<body><main>
+<a href="./">← Вернуться в библиотеку</a>
+<h1>Единая база</h1>
+<p>Проверка защищённого доступа к читательскому дневнику. Этот экран не меняет книги и не переносит данные.</p>
+<section><h2>Настройки Google Cloud</h2>
+<form id="config">
+<label for="client">OAuth Client ID</label><input id="client" required autocomplete="off" spellcheck="false" placeholder="…apps.googleusercontent.com">
+<label for="project">Номер проекта Google Cloud</label><input id="project" required inputmode="numeric" pattern="[0-9]+" autocomplete="off">
+<label for="key">Ключ Google Picker (API key)</label><input id="key" required type="password" autocomplete="off" spellcheck="false">
+<small>Только ключ с ограничением на сайт и Google Picker API. Client Secret здесь не нужен. Значения и токены не сохраняются в браузере или GitHub.</small>
+<button id="connect" type="submit" disabled>Войти через Google и выбрать таблицу</button>
+</form>
+</section>
+<section><h2>Проверка соединения</h2>
+<p id="status" role="status" aria-live="polite">Загружаются службы Google…</p>
+<button id="disconnect" class="secondary" type="button" hidden>Отключить сеанс</button>
+</section>
+</main>
+<script>
+"use strict";
+(() => {
+ const $=id=>document.getElementById(id);
+ const scope="https://www.googleapis.com/auth/drive.file";
+ let gisReady=false,pickerReady=false,token="",expiresAt=0,busy=false,picker=null,session=0;
+ const show=s=>{$("status").textContent=s};
+ const ready=()=>{$("connect").disabled=busy||!gisReady||!pickerReady;};
+ const fail=e=>{busy=false;ready();show("Не удалось подключиться. "+(e?.message||"Проверь настройки Google Cloud и повтори вход."));};
+ function load(src,onload){const s=document.createElement("script");s.src=src;s.async=true;s.onload=onload;s.onerror=()=>fail(new Error("Не загрузилась служба Google. Проверь интернет и блокировщики."));document.head.appendChild(s);}
+ function loaded(){ready();if(gisReady&&pickerReady&&!busy)show("Введи настройки, войди в Google и выбери «Читательский дневник Мари».");}
+ load("https://accounts.google.com/gsi/client",()=>{gisReady=!!window.google?.accounts?.oauth2;loaded();});
+ load("https://apis.google.com/js/api.js",()=>{gapi.load("picker",{callback:()=>{pickerReady=!!window.google?.picker;loaded();},onerror:()=>fail(new Error("Google Picker не загрузился.")),timeout:15000,ontimeout:()=>fail(new Error("Истекло время загрузки Google Picker."))});});
+ async function api(path,active){
+  if(active!==session||!token||Date.now()>=expiresAt)throw new Error("Сеанс завершён. Войди снова.");
+  const res=await fetch("https://sheets.googleapis.com/v4/spreadsheets/"+path,{headers:{Authorization:"Bearer "+token},cache:"no-store"});
+  if(!res.ok)throw new Error(res.status===401?"Сеанс завершён. Войди снова.":res.status===403?"Google не разрешил доступ. Проверь разрешения, API и выбранный аккаунт.":"Ошибка чтения Google Sheets ("+res.status+").");
+  const data=await res.json();if(active!==session)throw new Error("Сеанс завершён.");return data;
+ }
+ async function verify(id,active){
+  show("Проверяю структуру выбранной таблицы…");
+  const base=encodeURIComponent(id);
+  const meta=await api(base+"?fields="+encodeURIComponent("properties(title),sheets(properties(title) )".replace(/\s/g,"")),active);
+  const tabs=new Set((meta.sheets||[]).map(s=>s.properties.title));
+  if(meta.properties?.title!=="Читательский дневник Мари"||!["Книги Мари","Впечатления","Книжные миры","Синхронизация"].every(t=>tabs.has(t)))throw new Error("Это не подготовленная таблица Мари. Выбери правильный файл.");
+  const query=new URLSearchParams();["'Книги Мари'!A:U","'Синхронизация'!A:B"].forEach(r=>query.append("ranges",r));query.set("valueRenderOption","UNFORMATTED_VALUE");
+  const result=await api(base+"/values:batchGet?"+query,active);
+  const [bookRange,configRange]=result.valueRanges||[];
+  const [header,...all]=bookRange?.values||[];
+  if(header?.[0]!=="Название"||header?.[12]!=="ID книги"||header?.[20]!=="Удалено (UTC)"||String(configRange?.values?.find(r=>r[0]==="schema_version")?.[1])!=="1")throw new Error("Структура базы отличается от согласованной схемы.");
+  const rows=all.filter(r=>r[0]||r[12]);
+  if(rows.some(r=>!r[0]||!r[12])||new Set(rows.map(r=>String(r[12]))).size!==rows.length)throw new Error("Есть строки без названия или ID либо повторяющиеся ID. Нужна проверка базы.");
+  const count=rows.filter(r=>!r[20]).length;
+  show("Доступ подтверждён.\nАктивных произведений: "+count+".\nСтруктура и уникальные ID проверены.\nЭто проверка чтения; автоматическая синхронизация ещё не включена.");
+ }
+ function choose(key,project,active){
+  const view=new google.picker.DocsView(google.picker.ViewId.SPREADSHEETS).setMimeTypes("application/vnd.google-apps.spreadsheet");
+  picker=new google.picker.PickerBuilder().addView(view).setAppId(project).setDeveloperKey(key).setOAuthToken(token).setOrigin(location.origin).setTitle("Выбери читательский дневник Мари").setCallback(async data=>{
+   if(active!==session)return;
+   if(data.action===google.picker.Action.CANCEL){busy=false;ready();show("Выбор отменён. Можно повторить подключение.");return;}
+   if(data.action!==google.picker.Action.PICKED)return;
+   try{const id=data.docs?.[0]?.id;if(!id)throw new Error("Файл не выбран.");await verify(id,active);}catch(e){if(active===session)fail(e);}finally{if(active===session){busy=false;ready();}}
+  }).build();picker.setVisible(true);
+ }
+ $("config").addEventListener("submit",e=>{
+  e.preventDefault();if(busy||!gisReady||!pickerReady)return;
+  const client=$("client").value.trim(),project=$("project").value.trim(),key=$("key").value.trim();
+  if(!client.endsWith(".apps.googleusercontent.com")||!/^\d+$/.test(project)||!key){show("Проверь три поля настройки.");return;}
+  busy=true;ready();show("Открываю окно Google…");const active=++session;token="";expiresAt=0;
+  try{
+   const tc=google.accounts.oauth2.initTokenClient({client_id:client,scope,include_granted_scopes:false,callback:r=>{
+    if(active!==session)return;
+    if(r.error){fail(new Error("Google не предоставил доступ: "+r.error));return;}
+    if(!r.access_token||!google.accounts.oauth2.hasGrantedAllScopes(r,scope)){fail(new Error("Не получено разрешение на выбранный файл."));return;}
+    token=r.access_token;expiresAt=Date.now()+Number(r.expires_in||0)*1000-15000;$("disconnect").hidden=false;
+    try{choose(key,project,active);}catch(e){fail(e);}
+   },error_callback:err=>{if(active===session)fail(new Error(err?.type==="popup_closed"?"Окно Google закрыто.":"Проверь, что браузер разрешает всплывающие окна."));}});
+   tc.requestAccessToken({prompt:"consent"});
+  }catch(e){fail(e);}
+ });
+ $("disconnect").addEventListener("click",()=>{session++;if(picker)try{picker.setVisible(false)}catch{}const previous=token;token="";expiresAt=0;busy=false;$("disconnect").hidden=true;ready();show("Сеанс завершён. Данные не изменены.");if(previous)google.accounts.oauth2.revoke(previous,()=>{});});
+})();
+</script></body></html>
