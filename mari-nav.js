@@ -1,4 +1,3 @@
-document.addEventListener("mari-ready",()=>{
 (() => {
 'use strict';
 const links=[
@@ -103,10 +102,9 @@ window.mariNav={update(books,page,filter){
 function init(){
  document.querySelectorAll(trigger).forEach(b=>{b.setAttribute('aria-controls',drawer.id);b.setAttribute('aria-haspopup','dialog')});
  if(!window.mariNav.go){
-  let books=[];try{books=JSON.parse(window.mariStore.getItem('mari_between_pages_real_416_v1')||'[]')}catch{}
+  let books=[];try{books=JSON.parse(localStorage.getItem('mari_between_pages_real_416_v1')||'[]')}catch{}
   window.mariNav.update(Array.isArray(books)?books:[],'notes');
  }
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
 })();
-},{once:true});
