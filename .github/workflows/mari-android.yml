@@ -1,0 +1,25 @@
+name: Mari Android
+on:
+  push:
+    branches: [android-mari]
+    paths: ['android/**', '.github/workflows/mari-android.yml']
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          ls "$ANDROID_HOME/build-tools"
+          ls "$ANDROID_HOME/platforms"
+          if [ -f android/build.sh ]; then bash android/build.sh; fi
+      - uses: actions/upload-artifact@v4
+        if: hashFiles('out/*.apk') != ''
+        with:
+          name: mari-unsigned
+          path: out/
+          retention-days: 3
