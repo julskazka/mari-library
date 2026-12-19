@@ -5,7 +5,7 @@ JAR="$ANDROID_HOME/platforms/android-35/android.jar"
 mkdir -p tmp/classes tmp/dex out
 aapt2 compile --dir android/res -o tmp/res.zip
 aapt2 link -I "$JAR" --manifest android/AndroidManifest.xml -o tmp/base.apk tmp/res.zip
-javac -encoding UTF-8 -source 8 -target 8 -bootclasspath "$JAR" -d tmp/classes android/Library.java
+javac -encoding UTF-8 --release 8 -classpath "$JAR" -d tmp/classes android/Library.java
 d8 --min-api 26 --lib "$JAR" --output tmp/dex $(find tmp/classes -name '*.class')
 (cd tmp/dex && zip -q -0 ../base.apk classes.dex)
 zipalign -f 4 tmp/base.apk tmp/aligned.apk
